@@ -525,7 +525,11 @@ if (ENABLE_EGL AND NOT WIN32 AND NOT APPLE)
         ${CMAKE_DL_LIBS}
     )
 
-    target_linker_version_script (egltrace ${CMAKE_CURRENT_SOURCE_DIR}/egltrace.version)
+    if (GFXRECON_APITRACE_MODE STREQUAL "capture")
+        target_linker_version_script (egltrace ${CMAKE_CURRENT_SOURCE_DIR}/egltrace-agent.version)
+    else ()
+        target_linker_version_script (egltrace ${CMAKE_CURRENT_SOURCE_DIR}/egltrace.version)
+    endif ()
 
     install (TARGETS egltrace LIBRARY DESTINATION ${WRAPPER_INSTALL_DIR})
 endif ()
