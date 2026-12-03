@@ -38,6 +38,12 @@ from specs.glapi import glapi
 from specs.eglapi import eglapi
 
 
+import sys
+
+
+gfxrecon_agent = "--gfxrecon-agent" in sys.argv
+
+
 class EglTracer(GlTracer):
 
     def isFunctionPublic(self, function):
@@ -48,8 +54,31 @@ class EglTracer(GlTracer):
         "eglGetProcAddress",
     ]
 
+    # Android engines (e.g. UE4's LRU shader cache) treat a failed glProgramBinary
+    # or an empty glGetProgramBinary as a fatal error. Pass program-binary entry
+    # points through to the real driver instead of apitrace's desktop-GL overrides.
+    def invokeFunction(self, function):
+        if gfxrecon_agent and function.name in ('glProgramBinary', 'glProgramBinaryOES'):
+            self.doInvokeFunction(function)
+            return
+        GlTracer.invokeFunction(self, function)
+
+    def doInvokeFunction(self, function):
+        if gfxrecon_agent and function.name in ('glGetProgramBinary', 'glGetProgramBinaryOES', 'glGetProgramiv'):
+            super(GlTracer, self).doInvokeFunction(function)
+            return
+        GlTracer.doInvokeFunction(self, function)
+
     def traceFunctionImplBody(self, function):
         GlTracer.traceFunctionImplBody(self, function)
+        if gfxrecon_agent:
+            print(r'    gfx::gles_agent::CallBoundary("' + function.name + '");')
+            if function.name == 'eglSwapBuffers':
+                print('    gfx::gles_agent::OnFrameBoundary("eglSwapBuffers", __builtin_return_address(0));')
+            if function.name == 'eglSwapBuffersWithDamageEXT':
+                print('    gfx::gles_agent::OnFrameBoundary("eglSwapBuffersWithDamageEXT", __builtin_return_address(0));')
+            if function.name == 'eglSwapBuffersWithDamageKHR':
+                print('    gfx::gles_agent::OnFrameBoundary("eglSwapBuffersWithDamageKHR", __builtin_return_address(0));')
 
         if function.name == 'eglCreateContext':
             print('    if (_result != EGL_NO_CONTEXT)')
@@ -104,6 +133,8 @@ class EglTracer(GlTracer):
 
 
 if __name__ == '__main__':
+    if gfxrecon_agent:
+        print('#include "gles_agent.hpp"')
     print('#include <stdlib.h>')
     print('#include <string.h>')
     print()

@@ -460,9 +460,13 @@ endif ()
 
 if (ENABLE_EGL AND NOT WIN32 AND NOT APPLE)
     # libEGL.so/libGL.so
+    set (egltrace_args)
+    if (GFXRECON_APITRACE_MODE STREQUAL "capture")
+        set (egltrace_args --gfxrecon-agent)
+    endif ()
     add_custom_command (
         OUTPUT egltrace.cpp
-        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/egltrace.py > ${CMAKE_CURRENT_BINARY_DIR}/egltrace.cpp
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/egltrace.py ${egltrace_args} > ${CMAKE_CURRENT_BINARY_DIR}/egltrace.cpp
         DEPENDS
             egltrace.py
             gltrace.py
@@ -476,11 +480,34 @@ if (ENABLE_EGL AND NOT WIN32 AND NOT APPLE)
             ${CMAKE_SOURCE_DIR}/specs/stdapi.py
     )
 
-    add_library (egltrace SHARED
-        egltrace.cpp
-        dlsym.cpp
-        glproc_egl.cpp
-    )
+    if (GFXRECON_APITRACE_MODE STREQUAL "capture")
+        add_library (egltrace SHARED
+            egltrace.cpp
+            glproc_egl.cpp
+            gles_agent.cpp
+            gles_hook_table.cpp
+            gles_android_dispatch.cpp
+            sha256.c
+            xhook.c
+            xh_core.c
+            xh_elf.c
+            xh_jni.c
+            xh_log.c
+            xh_util.c
+            xh_version.c
+        )
+        target_include_directories (egltrace PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+        target_compile_definitions (egltrace PRIVATE GLES_AGENT=1 ANDROID_GLES=1)
+        target_link_libraries (egltrace log)
+
+    else ()
+        add_library (egltrace SHARED
+            egltrace.cpp
+            dlsym.cpp
+            glproc_egl.cpp
+        )
+
+    endif ()
 
     add_dependencies (egltrace glproc)
 

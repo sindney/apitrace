@@ -59,6 +59,12 @@
 #include "ws.hpp"
 #include "process_name.hpp"
 #include "version.h"
+#if defined(GFXRECON_APITRACE_REPLAY)
+#include "gfx_gles_replay.hpp"
+#include "gfx_gles_compiler.hpp"
+#include "gfx_gles_session.hpp"
+#include "gfx_gles_checkpoint.hpp"
+#endif
 
 
 static bool waitOnFinish = false;
@@ -255,7 +261,11 @@ frameComplete(trace::Call &call)
     if (snapshotFrequency.contains(call)) {
         takeSnapshot(call.no, snapshotForceBackbuffer);
         if (call.no >= snapshotFrequency.getLast()) {
+#if defined(GFXRECON_APITRACE_REPLAY)
+            gfxgles::finish(); exit(0);
+#else
             exit(0);
+#endif
         }
     }
 
@@ -408,12 +418,23 @@ retraceCall(trace::Call *call) {
 
     snapshot_done = false;
 
+#if defined(GFXRECON_APITRACE_REPLAY)
+    const auto gfxStart = gfxgles::beginCall(*call);
+    if (!gfxgles::handledCall(*call)) retracer.retrace(*call);
+    gfxgles::endCall(*call, gfxStart);
+    if (gfxgles::selected(*call)) { gfxgles::finish(); exit(0); }
+#else
     retracer.retrace(*call);
+#endif
 
     if (snapshotFrequency.contains(*call) && !snapshot_done) {
         takeSnapshot(call->no, snapshotForceBackbuffer);
         if (call->no >= snapshotFrequency.getLast()) {
+#if defined(GFXRECON_APITRACE_REPLAY)
+            gfxgles::finish(); exit(0);
+#else
             exit(0);
+#endif
         }
     }
 
@@ -423,7 +444,11 @@ retraceCall(trace::Call *call) {
             StateWriter *writer = stateWriterFactory(std::cout);
             dumper->dumpState(*writer);
             delete writer;
+#if defined(GFXRECON_APITRACE_REPLAY)
+            gfxgles::finish(); exit(0);
+#else
             exit(0);
+#endif
         } else if (dumpStateCallNo != 0) {
             std::cerr << call->no << ": error: failed to dump state\n";
             exit(1);
@@ -569,7 +594,11 @@ public:
               RetraceWatchdog::Instance().CallProcessed(call->no);
             if (!call->reuse_call)
                 delete call;
+#if defined(GFXRECON_APITRACE_REPLAY)
+            call = gfxgles::parse(parser);
+#else
             call = parser->parse_call();
+#endif
 
         } while (call && call->thread_id == leg);
 
@@ -669,7 +698,11 @@ RelayRace::getRunner(unsigned leg) {
 void
 RelayRace::run(void) {
     trace::Call *call;
+#if defined(GFXRECON_APITRACE_REPLAY)
+    call = gfxgles::parse(parser);
+#else
     call = parser->parse_call();
+#endif
     if (!call) {
         /* Nothing to do */
         return;
@@ -738,7 +771,11 @@ mainLoop() {
 
     if (singleThread) {
         trace::Call *call;
+#if defined(GFXRECON_APITRACE_REPLAY)
+        while ((call = gfxgles::parse(parser))) {
+#else
         while ((call = parser->parse_call())) {
+#endif
             retraceCall(call);
             if (watchdogEnabled)
                 RetraceWatchdog::Instance().CallProcessed(call->no);
@@ -1124,6 +1161,11 @@ consoleCtrlHandler(DWORD fdwCtrlType)
 extern "C"
 int main(int argc, char **argv)
 {
+#if defined(GFXRECON_APITRACE_REPLAY)
+    if (const auto checkpointResult = gfxgles::checkpointMain(argc, argv); checkpointResult >= 0) return checkpointResult;
+    if (const auto sessionResult = gfxgles::sessionMain(argc, argv); sessionResult >= 0) return sessionResult;
+    if (const auto compilerResult = gfxgles::compilerMain(argc, argv); compilerResult >= 0) return compilerResult;
+#endif
     using namespace retrace;
     int loopCount = 0;
     int i;
@@ -1456,6 +1498,9 @@ int main(int argc, char **argv)
                 return 1;
             }
 
+#if defined(GFXRECON_APITRACE_REPLAY)
+            if (gfxgles::checkpointWindowInput(*parser)) return 2;
+#endif
             auto &properties = parser->getProperties();
             auto processNameIt = properties.find("process.name");
             if (processNameIt != properties.end()) {
@@ -1479,6 +1524,9 @@ int main(int argc, char **argv)
 
     delete snapshotter;
 
+#if defined(GFXRECON_APITRACE_REPLAY)
+    gfxgles::finish();
+#endif
     retrace::cleanUp();
 
 #ifdef _WIN32

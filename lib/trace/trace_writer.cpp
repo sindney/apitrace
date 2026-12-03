@@ -38,6 +38,12 @@
 #include "trace_format.hpp"
 
 namespace trace {
+#if defined(GLES_AGENT)
+
+// True while the current thread is skipping a traced call (the agent is idle). Every Writer
+// entry point that writes bytes or touches the shared signature tables checks it.
+thread_local bool gfxSkipCall = false;
+#endif
 
 
 Writer::Writer() :
@@ -92,6 +98,9 @@ Writer::open(const char *filename,
 
 void inline
 Writer::_write(const void *sBuffer, size_t dwBytesToWrite) {
+#if defined(GLES_AGENT)
+    if (gfxSkipCall || !m_file) return;
+#endif
     m_file->write(sBuffer, dwBytesToWrite);
 }
 
@@ -250,6 +259,9 @@ void Writer::beginArray(size_t length) {
 }
 
 void Writer::beginStruct(const StructSig *sig) {
+#if defined(GLES_AGENT)
+    if (gfxSkipCall) return;
+#endif
     _writeByte(trace::TYPE_STRUCT);
     _writeUInt(sig->id);
     if (!lookup(structs, sig->id)) {
@@ -348,6 +360,9 @@ void Writer::writeBlob(const void *data, size_t size) {
 }
 
 void Writer::writeEnum(const EnumSig *sig, signed long long value) {
+#if defined(GLES_AGENT)
+    if (gfxSkipCall) return;
+#endif
     _writeByte(trace::TYPE_ENUM);
     _writeUInt(sig->id);
     if (!lookup(enums, sig->id)) {
@@ -362,6 +377,9 @@ void Writer::writeEnum(const EnumSig *sig, signed long long value) {
 }
 
 void Writer::writeBitmask(const BitmaskSig *sig, unsigned long long value) {
+#if defined(GLES_AGENT)
+    if (gfxSkipCall) return;
+#endif
     _writeByte(trace::TYPE_BITMASK);
     _writeUInt(sig->id);
     if (!lookup(bitmasks, sig->id)) {

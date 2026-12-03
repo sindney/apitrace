@@ -68,6 +68,10 @@
 #include "os_string.hpp"
 #include "os_backtrace.hpp"
 
+#if defined(__ANDROID__)
+#include <android/log.h>
+#endif
+
 
 namespace os {
 
@@ -274,9 +278,13 @@ static volatile bool logging = false;
 void
 log(const char *format, ...)
 {
-    logging = true;
     va_list ap;
     va_start(ap, format);
+#if defined(__ANDROID__)
+    __android_log_vprint(ANDROID_LOG_INFO, "APITRACE", format, ap);
+    va_end(ap);
+#else
+    logging = true;
     fflush(stdout);
     static FILE *log = NULL;
     if (!log) {
@@ -290,6 +298,7 @@ log(const char *format, ...)
     fflush(log);
     va_end(ap);
     logging = false;
+#endif
 }
 #endif /* !HAVE_EXTERNAL_OS_LOG */
 

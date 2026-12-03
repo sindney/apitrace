@@ -212,7 +212,15 @@ static void retrace_eglCreatePbufferSurface(trace::Call &call) {
     unsigned long long orig_config = call.arg(1).toUIntPtr();
     unsigned long long orig_surface = call.ret->toUIntPtr();
     createDrawable(orig_config, orig_surface);
+#if defined(GFXRECON_APITRACE_REPLAY)
+    auto *drawable = getDrawable(orig_surface);
+    if (drawable) {
+        const trace::Value *attrs = &call.arg(2);
+        drawable->resize(parseAttrib(attrs, EGL_WIDTH, 32), parseAttrib(attrs, EGL_HEIGHT, 32));
+    }
+#else
     // TODO: Respect the pbuffer dimensions too
+#endif
 }
 
 static void retrace_eglDestroySurface(trace::Call &call) {

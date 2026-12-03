@@ -208,6 +208,9 @@ protected:
     void parse_arg(Call *call, Mode mode);
 
     Value *parse_value(void);
+#if defined(GFXRECON_TRACE_READER)
+    Value *parse_value_tag(int c);
+#endif
     void scan_value(void);
     inline Value *parse_value(Mode mode) {
         if (mode == FULL) {

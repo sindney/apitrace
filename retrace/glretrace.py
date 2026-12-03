@@ -35,6 +35,12 @@ import specs.stdapi as stdapi
 import specs.glapi as glapi
 
 
+import sys
+
+
+gfxrecon_replay = "--gfxrecon-replay" in sys.argv
+
+
 class GlRetracer(Retracer):
 
     table_name = 'glretrace::gl_callbacks'
@@ -259,6 +265,8 @@ class GlRetracer(Retracer):
 
 
     def invokeFunction(self, function):
+        if gfxrecon_replay and function.name == 'glCompileShader':
+            print('    if (gfxgles::skipCachedCompile(call)) return;')
         if function.name == "glGetActiveUniformBlockName":
             print('    std::vector<GLchar> name_buf(bufSize);')
             print('    uniformBlockName = name_buf.data();')
@@ -442,6 +450,10 @@ class GlRetracer(Retracer):
             print(r'        glretrace::blockOnFence(call, sync, GL_SYNC_FLUSH_COMMANDS_BIT);')
             print(r'        (void)length;')
             print(r'    }')
+        elif gfxrecon_replay and function.name == 'glLinkProgram':
+            print('    if (!gfxgles::loadCachedProgram(program, call)) {')
+            Retracer.invokeFunction(self, function)
+            print('    }')
         else:
             Retracer.invokeFunction(self, function)
 
@@ -666,6 +678,9 @@ if __name__ == '__main__':
 #include <string.h>
 
 #include "glproc.hpp"
+#ifdef GFXRECON_APITRACE_REPLAY
+#include "gfx_gles_compiler.hpp"
+#endif
 #include "glretrace.hpp"
 #include "glstate.hpp"
 #include "glsize.hpp"
@@ -749,3 +764,38 @@ _validateActiveProgram(trace::Call &call)
 }
 
 ''')
+
+if gfxrecon_replay:
+    print("unsigned gfxGlesMappedTexture(unsigned original) { return _texture_map[original]; }")
+
+    print("unsigned gfxGlesMappedProgram(unsigned original) { return _program_map[original]; }")
+
+    print("unsigned gfxGlesMappedShader(unsigned original) { return _shader_map[original]; }")
+
+    print("unsigned gfxGlesMappedBuffer(unsigned original) { return _buffer_map[original]; }")
+
+    print("unsigned gfxGlesMappedFramebuffer(unsigned original) { return _framebuffer_map[original]; }")
+
+    for handle in ("buffer", "texture", "renderbuffer", "framebuffer", "sampler",
+                   "shader", "program", "pipeline", "query", "feedback"):
+        print("unsigned gfxGlesCheckpoint_%s(unsigned original) {" % handle)
+        print("    const auto entry = _%s_map.find(original);" % handle)
+        print("    return entry == _%s_map.end() ? 0 : entry->second;" % handle)
+        print("}")
+    print("""
+    unsigned gfxGlesCheckpoint_array(unsigned original) {
+        const auto context = _array_map.find(reinterpret_cast<uintptr_t>(glretrace::getCurrentContext()));
+        if (context == _array_map.end()) return 0;
+        const auto entry = context->second.find(original);
+        return entry == context->second.end() ? 0 : entry->second;
+    }
+    void gfxGlesCheckpointBindBufferName(unsigned original, unsigned reconstructed) {
+        _buffer_map[original] = reconstructed;
+    }
+    void gfxGlesCheckpointBindTextureName(unsigned original, unsigned reconstructed) {
+        _texture_map[original] = reconstructed;
+    }
+    void gfxGlesCheckpointBindProgramName(unsigned original, unsigned reconstructed) {
+        _program_map[original] = reconstructed;
+    }
+    """)

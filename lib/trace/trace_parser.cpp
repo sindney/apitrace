@@ -34,6 +34,9 @@
 #include "trace_file.hpp"
 #include "trace_dump.hpp"
 #include "trace_parser.hpp"
+#if defined(GFXRECON_TRACE_READER)
+#include "gfx_float_array.hpp"
+#endif
 
 
 #define TRACE_VERBOSE 0
@@ -457,7 +460,11 @@ void Parser::parse_enter(Mode mode) {
 
     FunctionSigFlags *sig = parse_function_sig();
 
+#if defined(GFXRECON_APITRACE_INDEX)
+    Call *call = new Call(sig, sig->flags, thread_id, mode == FULL);
+#else
     Call *call = new Call(sig, sig->flags, thread_id);
+#endif
 
     call->no = next_call_no++;
 
@@ -653,10 +660,18 @@ void Parser::parse_arg(Call *call, Mode mode) {
 }
 
 
+#if defined(GFXRECON_TRACE_READER)
+Value *Parser::parse_value(void) { return parse_value_tag(read_byte()); }
+
+Value *Parser::parse_value_tag(int c) {
+#else
 Value *Parser::parse_value(void) {
     int c;
+#endif
     Value *value;
+#if !defined(GFXRECON_TRACE_READER)
     c = read_byte();
+#endif
     switch (c) {
     case trace::TYPE_NULL:
         value = new Null;
@@ -875,6 +890,25 @@ void Parser::scan_bitmask() {
 
 Value *Parser::parse_array(void) {
     size_t len = read_uint();
+#if defined(GFXRECON_TRACE_READER)
+    static const bool packed = std::getenv("GFX_GLES_PACKED_ARRAYS") != nullptr;
+    if (packed && len >= 4) {
+        const auto first = read_byte();
+        if (first == trace::TYPE_FLOAT) {
+            auto *array = new GfxFloatArray(len);
+            for (size_t i = 0; i < len; ++i) {
+                const auto tag = i ? read_byte() : first;
+                if (tag == trace::TYPE_FLOAT) file->read(&array->scalars[i].value, sizeof(float));
+                else array->values[i] = parse_value_tag(tag);
+            }
+            return array;
+        }
+        auto *array = new Array(len);
+        array->values[0] = parse_value_tag(first);
+        for (size_t i = 1; i < len; ++i) array->values[i] = parse_value();
+        return array;
+    }
+#endif
     Array *array = new Array(len);
     for (size_t i = 0; i < len; ++i) {
         array->values[i] = parse_value();

@@ -4,7 +4,8 @@
         _fini;
         egl[A-Z]*;
         gl[A-Z]*;
-        dlopen;
+        JNI_OnLoad;
+        gles_agent_*;
     local:
         *;
 };

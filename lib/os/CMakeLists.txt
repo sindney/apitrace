@@ -17,6 +17,9 @@ else ()
 endif ()
 
 target_link_libraries (os PUBLIC Threads::Threads)
+if (ANDROID)
+    target_link_libraries (os PUBLIC log)
+endif ()
 
 if (CMAKE_EXECUTABLE_FORMAT STREQUAL "ELF")
     target_compile_definitions (os PRIVATE HAVE_BACKTRACE=1)

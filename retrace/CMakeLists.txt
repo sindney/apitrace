@@ -16,9 +16,14 @@ include_directories (
 
 add_definitions (-DRETRACE)
 
+set (glretrace_args)
+if (GFXRECON_APITRACE_MODE STREQUAL "replay")
+    set (glretrace_args --gfxrecon-replay)
+endif ()
+
 add_custom_command (
     OUTPUT glretrace_gl.cpp
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/glretrace.py > ${CMAKE_CURRENT_BINARY_DIR}/glretrace_gl.cpp
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/glretrace.py ${glretrace_args} > ${CMAKE_CURRENT_BINARY_DIR}/glretrace_gl.cpp
     DEPENDS
         glretrace.py
         retrace.py
@@ -353,4 +358,26 @@ if (WIN32)
 
     install (TARGETS d3dretrace RUNTIME DESTINATION bin)
     install_pdb (d3dretrace DESTINATION bin)
+endif ()
+
+if (GFXRECON_APITRACE_MODE STREQUAL "replay")
+    add_executable (gfx-gles-retrace
+        glws_egl_android.cpp glproc_egl_android.cpp gfx_gles_replay.cpp gfx_gles_inspect.cpp
+        gfx_gles_state.cpp gfx_gles_programs.cpp gfx_gles_buffers.cpp gfx_gles_clone.cpp
+        gfx_gles_postvs.cpp gfx_gles_allocations.cpp gfx_gles_multi_emulation.cpp
+        gfx_gles_diagnostics.cpp gfx_gles_compile_plan.cpp gfx_gles_compiler.cpp sha256.c
+        gfx_gles_session.cpp gfx_gles_checkpoint.cpp gfx_gles_checkpoint_images.cpp gfx_gles_checkpoint_draw.cpp)
+    add_dependencies (gfx-gles-retrace glproc)
+    target_link_libraries (gfx-gles-retrace retrace_common glretrace_common glhelpers glproc EGL GLESv2 dl log)
+    target_compile_options (gfx-gles-retrace PRIVATE -fexceptions)
+    target_include_directories (gfx-gles-retrace PRIVATE "${GFXRECON_JSON_INCLUDE_DIR}")
+
+    add_executable (gfx-gles-fixture-merge gfx_gles_fixture_merge.cpp)
+    target_link_libraries (gfx-gles-fixture-merge common)
+
+    add_executable (gfx-gles-parser-tests gfx_gles_parser_tests.cpp gfx_gles_programs.cpp gfx_gles_compile_plan.cpp sha256.c)
+    target_compile_options (gfx-gles-parser-tests PRIVATE -fexceptions)
+    target_compile_definitions (gfx-gles-parser-tests PRIVATE GFX_GLES_NO_COMPILER_CACHE=1)
+    target_link_libraries (gfx-gles-parser-tests common)
+    target_include_directories (gfx-gles-parser-tests PRIVATE "${GFXRECON_JSON_INCLUDE_DIR}")
 endif ()

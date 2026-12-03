@@ -31,6 +31,9 @@
 
 
 #include <assert.h>
+#if defined(GFXRECON_TRACE_READER)
+#include "gfx_value_pool.hpp"
+#endif
 #include <stdlib.h>
 
 #include <map>
@@ -100,6 +103,10 @@ class Blob;
 class Value
 {
 public:
+#if defined(GFXRECON_TRACE_READER)
+    static void* operator new(size_t size) { return gfxpool::allocate(size); }
+    static void operator delete(void* p) { gfxpool::release(p); }
+#endif
     virtual ~Value() {}
     virtual void visit(Visitor &visitor) = 0;
 
@@ -318,7 +325,11 @@ public:
     const Array *toArray(void) const override { return this; }
     Array *toArray(void) override { return this; }
 
+#if defined(GFXRECON_TRACE_READER)
+    std::vector<Value *, gfxpool::Allocator<Value *>> values;
+#else
     std::vector<Value *> values;
+#endif
 
     inline size_t
     size(void) const {
@@ -553,20 +564,36 @@ struct Arg
 class Call
 {
 public:
+#if defined(GFXRECON_TRACE_READER)
+    static void* operator new(size_t size) { return gfxpool::allocate(size); }
+    static void operator delete(void* p) { gfxpool::release(p); }
+#endif
     unsigned thread_id;
     unsigned no;
     const FunctionSig *sig;
+#if defined(GFXRECON_TRACE_READER)
+    std::vector<Arg, gfxpool::Allocator<Arg>> args;
+#else
     std::vector<Arg> args;
+#endif
     Value *ret = nullptr;
 
     CallFlags flags;
     Backtrace *backtrace = nullptr;
     bool reuse_call = false;
 
+#if defined(GFXRECON_TRACE_READER)
+    Call(const FunctionSig *_sig, const CallFlags &_flags, unsigned _thread_id, bool allocateArgs = true) :
+#else
     Call(const FunctionSig *_sig, const CallFlags &_flags, unsigned _thread_id) :
+#endif
         thread_id(_thread_id), 
         sig(_sig), 
+#if defined(GFXRECON_TRACE_READER)
+        args(allocateArgs ? _sig->num_args : 0),
+#else
         args(_sig->num_args), 
+#endif
         flags(_flags) {
     }
 

@@ -24,7 +24,7 @@ project (apitrace)
 # command so that we can default to auto-detecting optional depencies, while
 # still providing a mechanism to force/disable these optional dependencies, as
 # prescribed in http://www.gentoo.org/proj/en/qa/automagic.xml
-if (NOT MINGW)
+if (NOT MINGW AND NOT DEFINED CMAKE_INTERPROCEDURAL_OPTIMIZATION)
     set (CMAKE_INTERPROCEDURAL_OPTIMIZATION True)
 endif ()
 set (ENABLE_GUI "AUTO" CACHE STRING "Enable Qt GUI.")
@@ -52,8 +52,26 @@ option (BUILD_TESTING "Enable unit tests" ON)
 
 option (ENABLE_TESTS "Enable additional tests" OFF)
 
-if (ANDROID)
-    message (FATAL_ERROR "Android is no longer supported (https://git.io/vH2gW)")
+
+set (GFXRECON_APITRACE_MODE "" CACHE STRING "Inspector integration mode (capture, replay or index)")
+set_property (CACHE GFXRECON_APITRACE_MODE PROPERTY STRINGS "" capture replay index)
+if (GFXRECON_APITRACE_MODE STREQUAL "capture")
+    add_definitions (-DGLES_AGENT=1)
+elseif (GFXRECON_APITRACE_MODE STREQUAL "replay")
+    add_definitions (-DGFXRECON_APITRACE_REPLAY=1 -DGFXRECON_TRACE_READER=1)
+elseif (GFXRECON_APITRACE_MODE STREQUAL "index")
+    add_definitions (-DGFXRECON_APITRACE_INDEX=1 -DGFXRECON_TRACE_READER=1)
+elseif (NOT GFXRECON_APITRACE_MODE STREQUAL "")
+    message (FATAL_ERROR "Invalid GFXRECON_APITRACE_MODE")
+endif ()
+if (ANDROID AND NOT (GFXRECON_APITRACE_MODE STREQUAL "capture" OR GFXRECON_APITRACE_MODE STREQUAL "replay"))
+    message (FATAL_ERROR "Android requires the Inspector capture or replay integration")
+endif ()
+if (NOT ANDROID AND (GFXRECON_APITRACE_MODE STREQUAL "capture" OR GFXRECON_APITRACE_MODE STREQUAL "replay"))
+    message (FATAL_ERROR "The Inspector capture and replay modes require Android")
+endif ()
+if (GFXRECON_APITRACE_MODE MATCHES "^(replay|index)$" AND NOT IS_DIRECTORY "${GFXRECON_JSON_INCLUDE_DIR}")
+    message (FATAL_ERROR "GFXRECON_JSON_INCLUDE_DIR must point to nlohmann/json headers")
 endif ()
 
 # Proprietary Linux games often ship their own libraries (zlib, libstdc++,
@@ -281,9 +299,15 @@ if (MSVC)
     set (CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /GR-")
 
     # Disable C++ exceptions
-    add_definitions (-D_HAS_EXCEPTIONS=0)
+    if (NOT GFXRECON_APITRACE_MODE STREQUAL "index")
+        add_definitions (-D_HAS_EXCEPTIONS=0)
+    endif ()
     string (REGEX REPLACE "/EHsc *" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
-    set (CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /EHs-c-")
+    if (GFXRECON_APITRACE_MODE STREQUAL "index")
+        set (CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /EHsc")
+    else ()
+        set (CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /EHs-c-")
+    endif ()
 
     # Avoid error LNK1322: cannot avoid potential ARM hazard
     if (NOT HAVE_X86)
@@ -330,7 +354,9 @@ else ()
     set (CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fno-rtti")
 
     # Disable C++ exceptions
-    set (CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fno-exceptions")
+    if (NOT GFXRECON_APITRACE_MODE STREQUAL "index")
+        set (CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fno-exceptions")
+    endif ()
 
     if (HAVE_X86)
         # Enable SSE2 intrinsics on x86
@@ -706,3 +732,9 @@ else ()
 endif ()
 
 include(CPack)
+
+if (GFXRECON_APITRACE_MODE STREQUAL "index")
+    add_executable (gfx-gles-window-index gfx_gles_window_index.cpp)
+    target_link_libraries (gfx-gles-window-index common)
+    target_include_directories (gfx-gles-window-index PRIVATE lib/trace lib/os "${GFXRECON_JSON_INCLUDE_DIR}")
+endif ()

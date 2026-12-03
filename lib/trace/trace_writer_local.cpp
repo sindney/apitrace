@@ -46,6 +46,14 @@
 
 
 namespace trace {
+#if defined(GLES_AGENT)
+
+// Provided by the Android GLES agent: true only while a bounded recording is armed.
+extern "C" bool gfx_gles_agent_recording(void);
+extern thread_local bool gfxSkipCall;
+// The current call was skipped without taking the writer mutex (agent idle).
+static thread_local bool lockless = false;
+#endif
 
 
 static const char *memcpy_args[3] = {"dest", "src", "n"};
@@ -214,13 +222,30 @@ void LocalWriter::checkProcessId(void) {
 }
 
 unsigned LocalWriter::beginEnter(const FunctionSig *sig, bool fake) {
+#if defined(GLES_AGENT)
+    // Idle fast path: no lock, no serialization (every Writer write is a no-op on this thread).
+    if (!gfx_gles_agent_recording()) {
+        lockless = true; gfxSkipCall = true;
+        return UINT_MAX;
+    }
+#endif
     mutex.lock();
+#if defined(GLES_AGENT)
+    if (!gfx_gles_agent_recording() || !m_file) {
+        mutex.unlock();
+        lockless = true; gfxSkipCall = true;
+        return UINT_MAX;
+    }
+#endif
     ++acquired;
 
     checkProcessId();
+#if defined(GLES_AGENT)
+#else
     if (!m_file) {
         open();
     }
+#endif
 
     uintptr_t this_thread_num = thread_num;
     if (!this_thread_num) {
@@ -245,20 +270,60 @@ unsigned LocalWriter::beginEnter(const FunctionSig *sig, bool fake) {
 }
 
 void LocalWriter::endEnter(void) {
+#if defined(GLES_AGENT)
+    if (lockless) {
+        lockless = false; gfxSkipCall = false;
+        return;
+    }
+#endif
     Writer::endEnter();
     --acquired;
     mutex.unlock();
 }
 
 void LocalWriter::beginLeave(unsigned call) {
+#if defined(GLES_AGENT)
+    if (call == UINT_MAX) {
+        lockless = true; gfxSkipCall = true;
+        return;
+    }
+#endif
     mutex.lock();
     ++acquired;
+#if defined(GLES_AGENT)
+    // If recording stopped between enter and leave, m_file is null and the write is a no-op.
+#endif
     Writer::beginLeave(call);
 }
 
 void LocalWriter::endLeave(void) {
+#if defined(GLES_AGENT)
+    if (lockless) {
+        lockless = false; gfxSkipCall = false;
+        return;
+    }
+#endif
     Writer::endLeave();
     --acquired;
+#if defined(GLES_AGENT)
+    mutex.unlock();
+}
+
+void LocalWriter::startTrace(void) {
+    mutex.lock();
+    if (!m_file) {
+        open();
+    }
+    mutex.unlock();
+}
+
+void LocalWriter::stopTrace(void) {
+    mutex.lock();
+    if (m_file && os::getCurrentProcessId() == pid) {
+        m_file->flush();
+    }
+    close();
+#endif
     mutex.unlock();
 }
 

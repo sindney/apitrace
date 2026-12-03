@@ -112,6 +112,13 @@ namespace trace {
         void endLeave(void);
 
         void flush(void);
+#if defined(GLES_AGENT)
+
+        /** Open the trace (TRACE_FILE) under the writer mutex; no-op when already open. */
+        void startTrace(void);
+        /** Flush and close the trace under the writer mutex. Later calls are skipped. */
+        void stopTrace(void);
+#endif
     };
 
     /**
