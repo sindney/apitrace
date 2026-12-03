@@ -19,6 +19,12 @@ add_definitions (-DRETRACE)
 set (glretrace_args)
 if (GFXRECON_APITRACE_MODE STREQUAL "replay")
     set (glretrace_args --gfxrecon-replay)
+    option (GFXRECON_APITRACE_PORTABLE_CHECKPOINTS "Build the Inspector portable checkpoint tools" OFF)
+    if (GFXRECON_APITRACE_PORTABLE_CHECKPOINTS)
+        add_definitions (-DGFXRECON_APITRACE_PORTABLE_CHECKPOINTS)
+        set (gfx_gles_checkpoint_sources
+            gfx_gles_checkpoint.cpp gfx_gles_checkpoint_images.cpp gfx_gles_checkpoint_draw.cpp)
+    endif ()
 endif ()
 
 add_custom_command (
@@ -366,7 +372,7 @@ if (GFXRECON_APITRACE_MODE STREQUAL "replay")
         gfx_gles_state.cpp gfx_gles_programs.cpp gfx_gles_buffers.cpp gfx_gles_clone.cpp
         gfx_gles_postvs.cpp gfx_gles_allocations.cpp gfx_gles_multi_emulation.cpp
         gfx_gles_diagnostics.cpp gfx_gles_compile_plan.cpp gfx_gles_compiler.cpp sha256.c
-        gfx_gles_session.cpp gfx_gles_checkpoint.cpp gfx_gles_checkpoint_images.cpp gfx_gles_checkpoint_draw.cpp)
+        gfx_gles_session.cpp ${gfx_gles_checkpoint_sources})
     add_dependencies (gfx-gles-retrace glproc)
     target_link_libraries (gfx-gles-retrace retrace_common glretrace_common glhelpers glproc EGL GLESv2 dl log)
     target_compile_options (gfx-gles-retrace PRIVATE -fexceptions)
